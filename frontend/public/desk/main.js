@@ -1,48 +1,22 @@
-import { $, api, list, action, notify } from "./client.js";
-let selected;
-function select(item) {
-  selected = item.id;
-  $("result").hidden = false;
-  $("prediction").textContent =
-    `${item.suggested || "证据不足，待人工复核"} · 样本相似度 ${Math.round(item.score * 100)}%`;
-  $("example").textContent = item.example
-    ? `相近样本：${item.example}`
-    : "没有相同的文本特征";
-  $("label").value = item.reviewed || item.suggested || "";
-}
-async function refresh() {
-  const data = await api("/api/intent/recent");
-  if (!$("label").options.length)
-    $("label").replaceChildren(
-      new Option("请选择主题", ""),
-      ...data.labels.map((t) => new Option(t, t)),
+// 薄引导：等待 index.html 内联脚本早已发出的首读 Promise，避免任何重复的近期列表请求。
+import { notify, recordTiming } from "./client.js";
+import { start } from "./app.js";
+
+const boot = window.__boot;
+const bootMs = boot ? Math.round(performance.now() - boot.t0) : 0;
+
+try {
+  const data = boot ? await boot.recentPromise : null;
+  if (boot?.recentError) throw boot.recentError;
+  await start(data);
+  const rows = recordTiming();
+  const firstApi = rows.find((r) => r.name.includes("/api/intent/recent"));
+  if (firstApi) {
+    // 首份近期列表请求在模块执行前就已并行发出，这里只做可观测性记录。
+    console.info(
+      `[desk] 首份近期列表请求开始于 +${firstApi.start}ms（页面引导后 ${bootMs}ms 模块就绪）`,
     );
-  list(
-    data.items,
-    (el, row) => {
-      const text = document.createElement("p");
-      text.textContent = row.text;
-      const open = document.createElement("button");
-      open.className = "secondary";
-      open.textContent = row.reviewed
-        ? `查看复核 · ${row.reviewed}`
-        : `复核 · ${row.suggested || "待判断"}`;
-      open.onclick = () => select(row);
-      el.append(text, open);
-    },
-    "尚无反馈。",
-  );
+  }
+} catch (err) {
+  notify(err.message || String(err), true);
 }
-action($("form"), "submit", async () => {
-  const item = await api("/api/intent/predict", { text: $("message").value });
-  await refresh();
-  select(item);
-  notify("预测已保存");
-});
-action($("review"), "submit", async () => {
-  if (!$("label").value) throw new Error("请选择确认的主题");
-  await api(`/api/intent/${selected}/review`, { label: $("label").value });
-  await refresh();
-  notify("复核已保存，后续判断将使用该样本");
-});
-refresh().catch((e) => notify(e.message, true));

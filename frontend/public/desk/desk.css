@@ -151,3 +151,49 @@ body {
   --accent: #574683;
   background: #f4f1f6;
 }
+.seat-bar {
+  display: flex;
+  gap: 12px;
+  align-items: flex-end;
+  flex-wrap: wrap;
+  margin-top: 14px;
+}
+.seat-bar label {
+  margin: 0;
+  min-width: 220px;
+  flex: 1 1 220px;
+}
+.pill {
+  font-weight: 700;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: #e2f0ea;
+  color: #166554;
+  white-space: nowrap;
+}
+.pill.offline {
+  background: #f7e3e2;
+  color: #a22b28;
+}
+.muted {
+  color: var(--muted);
+  font-size: 14px;
+}
+.table-scroll {
+  overflow-x: auto;
+}
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.data-table th,
+.data-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 6px 8px;
+  text-align: left;
+  white-space: nowrap;
+}
+#replay-form label {
+  flex: 1 1 200px;
+}

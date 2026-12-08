@@ -1,32 +1,124 @@
-<!doctype html><html lang="zh-CN"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<meta name="theme-color" content="#166554"><title>智能客服意图分类训练系统</title><link rel="stylesheet" href="./desk.css">
-</head><body><main><header><a href="/conversation_source">业务模块</a><h1>智能客服意图分类训练系统</h1><p>输入一条反馈，核对相近样本，复核后用于后续分类。</p></header>
-<output id="status" aria-live="polite"></output><section>
-  <h2>分析反馈</h2>
-  <form id="form">
-    <label
-      >用户原文<textarea
-        id="message"
-        minlength="2"
-        maxlength="1500"
-        required
-        placeholder="例如：登录页面收不到验证码"
-      ></textarea></label
-    ><button>预测主题</button>
-  </form>
-</section>
-<section id="result" hidden>
-  <h2>本条判断</h2>
-  <p id="prediction"></p>
-  <p id="example"></p>
-  <form id="review">
-    <label>人工确认的主题<select id="label"></select></label
-    ><button>保存复核</button>
-  </form>
-</section>
-<section>
-  <h2>近期反馈</h2>
-  <div id="items"></div>
-</section>
-</main><script type="module" src="./main.js"></script></body></html>
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#166554" />
+    <title>智能客服意图分类训练系统</title>
+    <link rel="stylesheet" href="./desk.css" />
+    <!--
+      冷缓存 + 慢网优化：
+      1) modulepreload 让浏览器在解析阶段并行拉取模块，而不是等 HTML 里的脚本被执行后再串行发现；
+      2) 下面的内联引导脚本在 HTML 解析时立即发出第一份近期列表请求，
+         与脚本下载并行，不再排在 main.js → client.js 两个串行往返之后。
+    -->
+    <link rel="modulepreload" href="./main.js" />
+    <link rel="modulepreload" href="./client.js" />
+    <link rel="modulepreload" href="./state.js" />
+    <link rel="modulepreload" href="./seat.js" />
+    <link rel="modulepreload" href="./network.js" />
+    <link rel="modulepreload" href="./app.js" />
+    <script>
+      // 首读请求与模块下载并行：模块就绪后 await 同一个 Promise，不会重复发第二次。
+      window.__boot = { t0: performance.now(), recentPromise: null, recentError: null };
+      window.__boot.recentPromise = fetch("/api/intent/recent", {
+        headers: { "Content-Type": "application/json" },
+      })
+        .then((r) => (r.ok ? r.json() : Promise.reject(new Error("首读失败 " + r.status))))
+        .catch((err) => {
+          window.__boot.recentError = err;
+          return null;
+        });
+    </script>
+  </head>
+  <body>
+    <main>
+      <header>
+        <a href="/conversation_source">业务模块</a>
+        <h1>智能客服意图分类训练系统</h1>
+        <p>输入一条反馈，核对相近样本，复核后用于后续分类。</p>
+        <div class="seat-bar">
+          <label>培训席位
+            <input id="seat-id" maxlength="40" placeholder="例如 seat-alpha" />
+          </label>
+          <span id="online-pill" class="pill">检测中…</span>
+          <button id="sync-btn" class="secondary" type="button">恢复联网并同步</button>
+        </div>
+      </header>
+      <output id="status" aria-live="polite"></output>
+
+      <section>
+        <h2>分析反馈</h2>
+        <form id="form">
+          <label>用户原文
+            <textarea id="message" minlength="2" maxlength="1500" required
+              placeholder="例如：登录页面收不到验证码"></textarea>
+          </label>
+          <button>预测主题</button>
+        </form>
+      </section>
+
+      <section id="result" hidden>
+        <h2>本条判断</h2>
+        <p id="prediction"></p>
+        <p id="example"></p>
+        <p id="accept-meta"></p>
+        <p id="provenance"></p>
+        <form id="review">
+          <label>人工确认的主题
+            <select id="label"></select>
+          </label>
+          <div class="controls">
+            <button>保存复核</button>
+            <button id="reopen-btn" class="secondary" type="button">撤销复核（立即改判）</button>
+          </div>
+        </form>
+      </section>
+
+      <section>
+        <h2>近期反馈</h2>
+        <div id="items"></div>
+      </section>
+
+      <section id="conflict-section" hidden>
+        <h2>同文冲突受理</h2>
+        <p class="muted">
+          中心先收到哪一端不代表谁实际最后答复客户。两种受理方式：
+          <strong>先入复核</strong>由质检员立即改判、原坐席继续对客户负责；
+          <strong>退回补证</strong>不直接改判，两席各自补证后重新提交。
+        </p>
+        <div id="conflicts"></div>
+      </section>
+
+      <section>
+        <h2>按语料版本重演</h2>
+        <form id="replay-form" class="controls">
+          <label>当时从未输入的问法
+            <input id="replay-text" minlength="2" required placeholder="例如：会员扣费能不能关掉" />
+          </label>
+          <label>语料版本
+            <select id="replay-version"></select>
+          </label>
+          <button type="submit">重演分数</button>
+        </form>
+        <p id="replay-out"></p>
+      </section>
+
+      <section>
+        <details>
+          <summary>网络记录（生产浏览器 Resource Timing）</summary>
+          <p class="muted">
+            transferSize 为 0 表示命中缓存；恢复联网后这里应只出现欠缺反馈的请求，而不是整库重下。
+          </p>
+          <div class="table-scroll">
+            <table class="data-table">
+              <thead><tr><th>开始(ms)</th><th>耗时(ms)</th><th>资源</th><th>传输/解压字节</th></tr></thead>
+              <tbody id="network-log"></tbody>
+            </table>
+          </div>
+        </details>
+      </section>
+    </main>
+    <script type="module" src="./main.js"></script>
+  </body>
+</html>

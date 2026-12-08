@@ -8,7 +8,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from app.triage_feature import router as feature_router
+from app.triage import router as feature_router
 from app.config import settings
 from app.routers import ROUTERS
 from app.store import store
